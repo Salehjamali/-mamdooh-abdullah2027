@@ -1,5 +1,6 @@
-// منصة تقرير النواقص v2.0.0 — GitHub Pages + Supabase (بدون خادم)
+// منصة تقرير النواقص v2.1.0 — GitHub Pages + Supabase (بدون خادم)
 // الدخول بـ Supabase Auth، والبيانات في جدول submissions محمية بـ RLS.
+// كل موظف يشوف تقاريره فقط، وصالح (Salehjamali) يشوف الكل — في الواجهة وفي RLS معًا.
 // المفتاح الظاهر في config.js هو publishable فقط، ولا يوجد أي مفتاح سري هنا.
 
 // ترتيب المنتجات هنا هو نفس ترتيب أعمدة ملف Danone بالضبط. لا تغيّر الترتيب.
@@ -53,8 +54,43 @@ function loadSession() {
   catch { session = null; }
   return session;
 }
+// أسماء الدخول المعروفة وتحويلها إلى بريد Supabase Auth.
+// Salehjamali هو حساب صالح، وبقية الأسماء للموظفين وadmin إن وُجد حسابه.
+const LOGIN_USERS = {
+  salehjamali: 'Salehjamali',
+  musa: 'Musa',
+  mamdooh: 'Mamdooh',
+  ahmed: 'Ahmed',
+  admin: 'admin'
+};
+function canonicalUsername(username) {
+  const name = String(username).trim();
+  const localPart = name.includes('@') ? name.split('@')[0] : name;
+  return LOGIN_USERS[localPart.toLowerCase()] || name;
+}
+// نطاق رؤية المستخدم: صالح يشوف الكل، والموظف تقاريره فقط، وغيرهم لا شيء.
+const OWNER_USERNAME = 'Salehjamali';
+function userScope(username) {
+  const name = canonicalUsername(username || '');
+  if (name === OWNER_USERNAME) return { all: true, merchandizer: null };
+  const employee = EMPLOYEES.find(e => e.toLowerCase() === name.toLowerCase());
+  return { all: false, merchandizer: employee || null };
+}
+function currentScope() {
+  return userScope(session?.username || '');
+}
+// فلترة دفاعية في الواجهة فوق فلترة الخادم وRLS: لا يمر إلا ما يخص المستخدم.
+function visibleSubmissions(rows, username) {
+  const scope = username === undefined ? currentScope() : userScope(username);
+  if (scope.all) return rows;
+  if (!scope.merchandizer) return [];
+  return rows.filter(r =>
+    String(r.merchandizer || '').trim().toLowerCase() === scope.merchandizer.toLowerCase());
+}
 function usernameToEmail(username) {
-  return `${String(username).trim().toLowerCase()}@${EMAIL_DOMAIN}`;
+  const name = String(username).trim().toLowerCase();
+  if (name.includes('@')) return name;
+  return `${name}@${EMAIL_DOMAIN}`;
 }
 async function authRequest(path, body) {
   const res = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
@@ -70,13 +106,12 @@ async function login(username, password) {
   const data = await authRequest('token?grant_type=password', {
     email: usernameToEmail(username), password
   });
-  const name = String(username).trim();
-  const employee = EMPLOYEES.find(e => e.toLowerCase() === name.toLowerCase());
   saveSession({
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: data.expires_at || Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
-    username: employee || name
+    // الاسم من بريد الحساب الفعلي اللي ردّ به Supabase، مو من اللي انكتب.
+    username: canonicalUsername(data.user?.email || username)
   });
   return session;
 }
@@ -143,8 +178,12 @@ function normalize(row) {
   };
 }
 async function listSubmissions() {
-  const rows = await restRequest('submissions?select=*&order=created_at.desc');
-  return rows.map(normalize);
+  const scope = currentScope();
+  if (!scope.all && !scope.merchandizer) return [];
+  // الموظف يطلب تقاريره بس من الخادم، وRLS تفرض نفس الشيء حتى لو تغيّر الطلب.
+  const filter = scope.all ? '' : `&merchandizer=ilike.${encodeURIComponent(scope.merchandizer)}`;
+  const rows = await restRequest(`submissions?select=*&order=created_at.desc${filter}`);
+  return visibleSubmissions(rows.map(normalize));
 }
 function riyadhToday() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -156,6 +195,12 @@ function dateLabelFromDay(day) {
   return `${d}.${m}.${y}`;
 }
 async function addSubmission({ merchandizer, city, chain, phNo, answers }) {
+  const scope = currentScope();
+  // الموظف يسجّل باسمه فقط؛ صالح يقدر يسجّل لأي موظف. RLS تفرض نفس القاعدة.
+  if (!scope.all) {
+    if (!scope.merchandizer) throw new Error('حسابك ما له صلاحية تسجيل تقارير');
+    merchandizer = scope.merchandizer;
+  }
   const day = riyadhToday();
   const rows = await restRequest('submissions', {
     method: 'POST',
@@ -169,6 +214,38 @@ async function addSubmission({ merchandizer, city, chain, phNo, answers }) {
 }
 async function deleteSubmission(id) {
   await restRequest(`submissions?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// ---------- حسابات إحصائيات النواقص (على التقارير الظاهرة للمستخدم فقط) ----------
+function topProductShortage(submissions, products = PRODUCT_LIST) {
+  const total = submissions.length;
+  if (!total) return { total, count: 0, percent: 0, products: [] };
+  const counts = products.map((_, i) =>
+    submissions.reduce((sum, s) => sum + (s.answers?.[i] === 'N' ? 1 : 0), 0));
+  const count = Math.max(...counts);
+  return { total, count, percent: (count / total) * 100,
+    products: count ? products.filter((_, i) => counts[i] === count) : [] };
+}
+function topChainShortage(submissions, products = PRODUCT_LIST) {
+  const groups = new Map();
+  for (const s of submissions) {
+    const chain = String(s.chain || '').trim() || 'بدون اسم';
+    const key = chain.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { chain, submissions: 0, shortages: 0, answers: 0 });
+    const group = groups.get(key);
+    group.submissions += 1;
+    group.answers += Array.isArray(s.answers) ? s.answers.length : products.length;
+    group.shortages += Array.isArray(s.answers) ? s.answers.filter(a => a === 'N').length : 0;
+  }
+  const rows = [...groups.values()].map(g => ({ ...g,
+    percent: g.answers ? (g.shortages / g.answers) * 100 : 0 }));
+  if (!rows.length) return { total: 0, percent: 0, chains: [] };
+  const best = rows.reduce((winner, row) =>
+    row.shortages * winner.answers > winner.shortages * row.answers ? row : winner);
+  const chains = rows
+    .filter(row => row.shortages * best.answers === best.shortages * row.answers)
+    .sort((a, b) => b.shortages - a.shortages || a.chain.localeCompare(b.chain));
+  return { total: submissions.length, percent: best.percent, chains };
 }
 
 // ---------- Excel في المتصفح، بنفس شكل ملف Danone بالضبط ----------
@@ -206,7 +283,8 @@ async function buildExcelBuffer(submissions, ExcelJSImpl) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     PRODUCTS, PRODUCT_LIST, HEADERS, login, listSubmissions, addSubmission,
-    deleteSubmission, buildExcelBuffer, usernameToEmail, _setSession: saveSession
+    deleteSubmission, buildExcelBuffer, usernameToEmail, canonicalUsername,
+    userScope, visibleSubmissions, topProductShortage, topChainShortage, _setSession: saveSession
   };
 }
 
@@ -236,9 +314,14 @@ function showApp() {
   $('appView').hidden = false;
   $('logoutBtn').hidden = false;
   $('userLine').hidden = false;
-  $('userLine').textContent = `الدخول باسم: ${session.username}`;
+  const scope = currentScope();
+  $('userLine').textContent = scope.all
+    ? `الدخول باسم: ${session.username} · تشوف تقارير الكل`
+    : `الدخول باسم: ${session.username} · تشوف تقاريرك فقط`;
   const employee = EMPLOYEES.find(e => e.toLowerCase() === session.username.toLowerCase());
   if (employee) $('merchandizer').value = employee;
+  // الموظف يسجّل باسمه فقط فالاختيار مقفل عليه؛ صالح يختار أي اسم.
+  $('merchandizer').disabled = Boolean(employee);
   renderBrands();
   renderProducts();
   loadSubmissions(false);
@@ -383,36 +466,6 @@ function formatPercent(value) {
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function topProductShortage(submissions) {
-  const total = submissions.length;
-  if (!total) return { total, count: 0, percent: 0, products: [] };
-  const counts = state.products.map((_, i) =>
-    submissions.reduce((sum, s) => sum + (s.answers?.[i] === 'N' ? 1 : 0), 0));
-  const count = Math.max(...counts);
-  return { total, count, percent: (count / total) * 100,
-    products: count ? state.products.filter((_, i) => counts[i] === count) : [] };
-}
-function topChainShortage(submissions) {
-  const groups = new Map();
-  for (const s of submissions) {
-    const chain = String(s.chain || '').trim() || 'بدون اسم';
-    const key = chain.toLowerCase();
-    if (!groups.has(key)) groups.set(key, { chain, submissions: 0, shortages: 0, answers: 0 });
-    const group = groups.get(key);
-    group.submissions += 1;
-    group.answers += Array.isArray(s.answers) ? s.answers.length : state.products.length;
-    group.shortages += Array.isArray(s.answers) ? s.answers.filter(a => a === 'N').length : 0;
-  }
-  const rows = [...groups.values()].map(g => ({ ...g,
-    percent: g.answers ? (g.shortages / g.answers) * 100 : 0 }));
-  if (!rows.length) return { total: 0, percent: 0, chains: [] };
-  const best = rows.reduce((winner, row) =>
-    row.shortages * winner.answers > winner.shortages * row.answers ? row : winner);
-  const chains = rows
-    .filter(row => row.shortages * best.answers === best.shortages * row.answers)
-    .sort((a, b) => b.shortages - a.shortages || a.chain.localeCompare(b.chain));
-  return { total: submissions.length, percent: best.percent, chains };
-}
 function renderChainStat(submissions) {
   const stat = topChainShortage(submissions);
   if (!stat.total) return `<div class="stat-label">أعلى عميل / سلسلة نسبة نواقص</div>
@@ -431,15 +484,18 @@ function renderChainStat(submissions) {
 }
 function renderProductStat(submissions) {
   const stat = topProductShortage(submissions);
-  if (!stat.total) return `<div class="stat-label">أعلى منتج / صنف ناقص في إجمالي كل الأسواق</div>
+  const label = currentScope().all
+    ? 'أعلى منتج / صنف ناقص في إجمالي كل الأسواق'
+    : 'أعلى منتج / صنف ناقص في تقاريرك';
+  if (!stat.total) return `<div class="stat-label">${label}</div>
       <div class="stat-empty">لا توجد تسجيلات في هذه الفترة</div>
       <div class="stat-meta">0 تسجيل</div>`;
-  if (!stat.count) return `<div class="stat-label">أعلى منتج / صنف ناقص في إجمالي كل الأسواق</div>
+  if (!stat.count) return `<div class="stat-label">${label}</div>
       <div class="stat-empty stat-empty-ok">لا توجد نواقص في هذه الفترة</div>
       <div class="stat-score"><strong>0%</strong><span>N في 0 من ${stat.total} تسجيل</span></div>`;
   const tie = stat.products.length > 1
     ? `<span class="stat-tie">تعادل بين ${stat.products.length} أصناف</span>` : '';
-  return `<div class="stat-label">أعلى منتج / صنف ناقص في إجمالي كل الأسواق ${tie}</div>
+  return `<div class="stat-label">${label} ${tie}</div>
     <div class="stat-products" dir="ltr">${stat.products.map(p => `<span>${escapeHtml(p.name)}</span>`).join('')}</div>
     <div class="stat-score"><strong>${formatPercent(stat.percent)}</strong><span>N في ${stat.count} من ${stat.total} تسجيل</span></div>`;
 }
@@ -511,6 +567,8 @@ function renderSubmissions() {
   }).join('');
   $('submissionsList').querySelectorAll('[data-delete]').forEach(btn => {
     btn.addEventListener('click', async () => {
+      const target = state.submissions.find(s => String(s.id) === String(btn.dataset.delete));
+      if (!target || !visibleSubmissions([target]).length) { alert('هذا التسجيل مو من تقاريرك'); return; }
       if (!confirm('تحذف هذا التسجيل؟')) return;
       try { await deleteSubmission(btn.dataset.delete); loadSubmissions(); }
       catch (err) { alert(err.message || 'ما انحذف التسجيل'); }
