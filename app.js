@@ -1,6 +1,7 @@
-// منصة تقرير النواقص v2.1.0 — GitHub Pages + Supabase (بدون خادم)
+// منصة تقرير النواقص v2.2.0 — GitHub Pages + Supabase (بدون خادم)
 // الدخول بـ Supabase Auth، والبيانات في جدول submissions محمية بـ RLS.
 // كل موظف يشوف تقاريره فقط، وصالح (Salehjamali) يشوف الكل — في الواجهة وفي RLS معًا.
+// الواجهة عربي/English مع حفظ اختيار كل مستخدم، وملف Excel ما يتغيّر باللغة.
 // المفتاح الظاهر في config.js هو publishable فقط، ولا يوجد أي مفتاح سري هنا.
 
 // ترتيب المنتجات هنا هو نفس ترتيب أعمدة ملف Danone بالضبط. لا تغيّر الترتيب.
@@ -68,6 +69,160 @@ function canonicalUsername(username) {
   const localPart = name.includes('@') ? name.split('@')[0] : name;
   return LOGIN_USERS[localPart.toLowerCase()] || name;
 }
+
+// ---------- اللغة: عربي افتراضيًا، واختيار محفوظ لكل مستخدم ----------
+const I18N = {
+  ar: {
+    pageTitle: 'تقرير النواقص — Stock Availability Report',
+    appTitle: 'تقرير النواقص', appSubtitle: 'Stock Availability Report',
+    language: 'اللغة / Language', refresh: 'تحديث', refreshTitle: 'تحديث لآخر نسخة',
+    logout: 'تسجيل خروج', version: 'آخر إصدار: 28.12.2026 · v2.2.0',
+    loginTitle: 'تسجيل الدخول', loginHint: 'ادخل باسمك وكلمة السر',
+    username: 'اسم المستخدم', password: 'كلمة السر', loginButton: 'دخول',
+    tabForm: 'النموذج', tabSubmissions: 'التسجيلات',
+    merchandizer: 'اسم المندوب *', chooseName: 'اختر الاسم', city: 'المدينة *',
+    chain: 'السلسلة *', chainPlaceholder: 'مثال: Nahdi',
+    phNo: 'رقم الصيدلية *', phPlaceholder: 'رقم الصيدلية',
+    searchPlaceholder: 'ابحث عن منتج…', allBrands: 'الكل',
+    available: 'Y متوفر', shortage: 'N ناقص', notChosen: 'لم يُختر بعد',
+    progress: 'تم اختيار {done} من {total} · النواقص N: {shortages}',
+    saveReport: 'حفظ التقرير',
+    statsTitle: 'أعلى نسبة نواقص',
+    statsHint: 'أعلى عميل وأعلى صنف ناقص، ونسبة نواقص صنف تختاره، حسب الفترة.',
+    statsPeriod: 'فترة الإحصائيات', today: 'اليوم', week: 'الأسبوع', month: 'الشهر',
+    statsLoading: 'جاري حساب الإحصائيات…', selectedProduct: 'نسبة نواقص صنف أختاره',
+    excelTitle: 'تنزيل ملف الإكسل',
+    excelHint: 'الملف بنفس شكل وترتيب ملف Danone Portfolio - Availability، وكل تسجيل سطر واحد.',
+    allReports: 'كل التقارير', specificDay: 'يوم معين', chooseDate: 'اختر التاريخ',
+    downloadExcel: 'تنزيل ملف الإكسل',
+    userAll: 'الدخول باسم: {username} · تشوف تقارير الكل',
+    userOwn: 'الدخول باسم: {username} · تشوف تقاريرك فقط',
+    configMissing: 'لسا ما انحط مفتاح Supabase في ملف config.js',
+    invalidLogin: 'اسم المستخدم أو كلمة السر غير صحيحة',
+    sessionExpired: 'انتهت الجلسة، سجل دخول مرة ثانية',
+    genericError: 'صار خطأ، حاول مرة ثانية',
+    noPermission: 'حسابك ما له صلاحية تسجيل تقارير',
+    fillFields: 'اختر الاسم واكتب السلسلة ورقم الصيدلية أولًا.',
+    chooseAllProducts: 'فيه منتجات لسه ما اخترت لها Y أو N، معلّمة بالأحمر.',
+    saved: 'انحفظ التقرير ✓ تقدر تسجل صيدلية ثانية أو تروح للتسجيلات وتنزّل الإكسل.',
+    saveFailed: 'ما انحفظ التقرير، حاول مرة ثانية',
+    noName: 'بدون اسم',
+    periodDay: 'اليوم {date} بتوقيت الرياض',
+    periodWeek: 'الأسبوع من الاثنين {start} إلى الأحد {end} بتوقيت الرياض',
+    periodMonth: 'شهر {month} {year} الميلادي · {start} إلى {end} بتوقيت الرياض',
+    chainStatLabel: 'أعلى عميل / سلسلة نسبة نواقص',
+    productStatLabelAll: 'أعلى منتج / صنف ناقص في إجمالي كل الأسواق',
+    productStatLabelOwn: 'أعلى منتج / صنف ناقص في تقاريرك',
+    noSubmissionsPeriod: 'لا توجد تسجيلات في هذه الفترة',
+    noShortagesPeriod: 'لا توجد نواقص في هذه الفترة',
+    submissionsCount: '{count} تسجيل', ofSubmissions: 'من {count} تسجيل',
+    tieCustomers: 'تعادل بين {count} عملاء', tieProducts: 'تعادل بين {count} أصناف',
+    chainDetail: '{shortages} ناقص من {answers} إجابة · {submissions} تسجيل',
+    chainPercentNote: 'نسبة N من كل إجابات تسجيلات العميل',
+    productPercentNote: 'N في {count} من {total} تسجيل',
+    noSubmissionsYet: 'لا توجد تسجيلات بعد.',
+    shortagesCount: 'نواقص: {count}', deleteSubmission: 'حذف هذا التسجيل',
+    notYourSubmission: 'هذا التسجيل مو من تقاريرك',
+    confirmDelete: 'تحذف هذا التسجيل؟', deleteFailed: 'ما انحذف التسجيل',
+    downloadAll: 'تنزيل إكسل كل التقارير ({count})',
+    downloadDay: 'تنزيل إكسل هذا اليوم ({count})',
+    exportInfo: 'بينزل في الملف {count} تسجيل.',
+    exportEmpty: 'لا توجد تسجيلات في هذا الاختيار، الملف بينزل بالعناوين فقط.',
+    preparingFile: 'جاري تجهيز الملف…',
+    excelLibFailed: 'ما نزلت مكتبة الإكسل، تأكد من النت وحاول ثانية',
+    downloadFailed: 'ما نزل الملف، حاول مرة ثانية'
+  },
+  en: {
+    pageTitle: 'Stock Availability Report — Shortage Report',
+    appTitle: 'Stock Availability Report', appSubtitle: 'Shortage Report',
+    language: 'Language / اللغة', refresh: 'Refresh', refreshTitle: 'Refresh to the latest version',
+    logout: 'Log out', version: 'Latest version: 28.12.2026 · v2.2.0',
+    loginTitle: 'Log in', loginHint: 'Enter your name and password',
+    username: 'Username', password: 'Password', loginButton: 'Log in',
+    tabForm: 'Form', tabSubmissions: 'Submissions',
+    merchandizer: 'Merchandizer Name *', chooseName: 'Select name', city: 'City *',
+    chain: 'Chain *', chainPlaceholder: 'Example: Nahdi',
+    phNo: 'Ph No. *', phPlaceholder: 'Pharmacy number',
+    searchPlaceholder: 'Search for a product…', allBrands: 'All',
+    available: 'Y Available', shortage: 'N Shortage', notChosen: 'Not chosen yet',
+    progress: 'Selected {done} of {total} · Shortages N: {shortages}',
+    saveReport: 'Save report',
+    statsTitle: 'Highest shortage rate',
+    statsHint: 'Top customer and top missing product, plus the shortage rate of a product you choose, by period.',
+    statsPeriod: 'Statistics period', today: 'Today', week: 'Week', month: 'Month',
+    statsLoading: 'Calculating statistics…', selectedProduct: 'Shortage rate for a product I choose',
+    excelTitle: 'Download Excel file',
+    excelHint: 'The file has the same format and order as Danone Portfolio - Availability, one submission per row.',
+    allReports: 'All reports', specificDay: 'Specific day', chooseDate: 'Choose date',
+    downloadExcel: 'Download Excel file',
+    userAll: 'Logged in as: {username} · You can see all reports',
+    userOwn: 'Logged in as: {username} · You can see only your reports',
+    configMissing: 'The Supabase key has not been added to config.js yet',
+    invalidLogin: 'Incorrect username or password',
+    sessionExpired: 'Session expired, please log in again',
+    genericError: 'Something went wrong, please try again',
+    noPermission: 'Your account cannot submit reports',
+    fillFields: 'Select the name and enter the chain and pharmacy number first.',
+    chooseAllProducts: 'Some products still need Y or N, marked in red.',
+    saved: 'Report saved ✓ You can record another pharmacy or go to Submissions and download Excel.',
+    saveFailed: 'The report was not saved, please try again',
+    noName: 'No name',
+    periodDay: 'Today {date}, Riyadh time',
+    periodWeek: 'Week from Monday {start} to Sunday {end}, Riyadh time',
+    periodMonth: '{month} {year} · {start} to {end}, Riyadh time',
+    chainStatLabel: 'Customer / chain with the highest shortage rate',
+    productStatLabelAll: 'Most missing product across all markets',
+    productStatLabelOwn: 'Most missing product in your reports',
+    noSubmissionsPeriod: 'No submissions in this period',
+    noShortagesPeriod: 'No shortages in this period',
+    submissionsCount: '{count} submissions', ofSubmissions: 'of {count} submissions',
+    tieCustomers: 'Tie between {count} customers', tieProducts: 'Tie between {count} products',
+    chainDetail: '{shortages} missing of {answers} answers · {submissions} submissions',
+    chainPercentNote: 'N rate across all answers in this customer’s submissions',
+    productPercentNote: 'N in {count} of {total} submissions',
+    noSubmissionsYet: 'No submissions yet.',
+    shortagesCount: 'Shortages: {count}', deleteSubmission: 'Delete this submission',
+    notYourSubmission: 'This submission is not one of your reports',
+    confirmDelete: 'Delete this submission?', deleteFailed: 'The submission was not deleted',
+    downloadAll: 'Download Excel for all reports ({count})',
+    downloadDay: 'Download Excel for this day ({count})',
+    exportInfo: 'The file will contain {count} submissions.',
+    exportEmpty: 'No submissions in this selection; the file will contain headers only.',
+    preparingFile: 'Preparing file…',
+    excelLibFailed: 'The Excel library did not load; check your connection and try again',
+    downloadFailed: 'The file did not download, please try again'
+  }
+};
+let currentLanguage = 'ar';
+function isValidLanguage(lang) { return lang === 'ar' || lang === 'en'; }
+function t(key, vars = {}) {
+  const text = I18N[currentLanguage]?.[key] ?? I18N.ar[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
+}
+function languageStorageKey(username) {
+  const name = username ? canonicalUsername(username).toLowerCase() : 'guest';
+  return `mamdooh-lang:${name}`;
+}
+function storedLanguage(username) {
+  try {
+    const lang = localStorage.getItem(languageStorageKey(username));
+    return isValidLanguage(lang) ? lang : null;
+  } catch { return null; }
+}
+function saveLanguage(lang, username) {
+  if (!isValidLanguage(lang)) return;
+  try { localStorage.setItem(languageStorageKey(username), lang); } catch { /* تجاهل */ }
+}
+function setCurrentLanguage(lang) {
+  if (isValidLanguage(lang)) currentLanguage = lang;
+  return currentLanguage;
+}
+function localizedError(key, vars) {
+  const err = new Error(t(key, vars));
+  err.messageKey = key;
+  err.messageVars = vars;
+  return err;
+}
 // نطاق رؤية المستخدم: صالح يشوف الكل، والموظف تقاريره فقط، وغيرهم لا شيء.
 const OWNER_USERNAME = 'Salehjamali';
 function userScope(username) {
@@ -99,7 +254,7 @@ async function authRequest(path, body) {
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error_description || data.msg || data.message || 'فشل تسجيل الدخول');
+  if (!res.ok) throw localizedError('invalidLogin');
   return data;
 }
 async function login(username, password) {
@@ -142,7 +297,7 @@ async function ensureSession() {
 // ---------- بيانات Supabase ----------
 async function restRequest(path, options = {}, retry = true) {
   await ensureSession();
-  if (!session) throw new Error('انتهت الجلسة، سجل دخول مرة ثانية');
+  if (!session) throw localizedError('sessionExpired');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...options,
     headers: {
@@ -156,10 +311,8 @@ async function restRequest(path, options = {}, retry = true) {
     return restRequest(path, options, false);
   }
   if (!res.ok) {
-    const text = await res.text();
-    let message = 'صار خطأ، حاول مرة ثانية';
-    try { message = JSON.parse(text).message || message; } catch { /* تجاهل */ }
-    throw new Error(message);
+    await res.text().catch(() => '');
+    throw localizedError('genericError');
   }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
@@ -198,7 +351,7 @@ async function addSubmission({ merchandizer, city, chain, phNo, answers }) {
   const scope = currentScope();
   // الموظف يسجّل باسمه فقط؛ صالح يقدر يسجّل لأي موظف. RLS تفرض نفس القاعدة.
   if (!scope.all) {
-    if (!scope.merchandizer) throw new Error('حسابك ما له صلاحية تسجيل تقارير');
+    if (!scope.merchandizer) throw localizedError('noPermission');
     merchandizer = scope.merchandizer;
   }
   const day = riyadhToday();
@@ -229,7 +382,7 @@ function topProductShortage(submissions, products = PRODUCT_LIST) {
 function topChainShortage(submissions, products = PRODUCT_LIST) {
   const groups = new Map();
   for (const s of submissions) {
-    const chain = String(s.chain || '').trim() || 'بدون اسم';
+    const chain = String(s.chain || '').trim() || t('noName');
     const key = chain.toLowerCase();
     if (!groups.has(key)) groups.set(key, { chain, submissions: 0, shortages: 0, answers: 0 });
     const group = groups.get(key);
@@ -284,40 +437,105 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     PRODUCTS, PRODUCT_LIST, HEADERS, login, listSubmissions, addSubmission,
     deleteSubmission, buildExcelBuffer, usernameToEmail, canonicalUsername,
-    userScope, visibleSubmissions, topProductShortage, topChainShortage, _setSession: saveSession
+    userScope, visibleSubmissions, topProductShortage, topChainShortage, _setSession: saveSession,
+    I18N, t, storedLanguage, saveLanguage, setCurrentLanguage,
+    getCurrentLanguage: () => currentLanguage, languageStorageKey
   };
 }
 
 // ---------- الواجهة ----------
 if (typeof document !== 'undefined') {
+const ALL_BRANDS = '__all__';
 const state = { products: PRODUCT_LIST, answers: Array(PRODUCT_LIST.length).fill(null),
-  brand: 'الكل', query: '', submissions: [], days: [], exportMode: 'all',
-  statsPeriod: 'day', statsProductIndex: 0 };
+  brand: ALL_BRANDS, query: '', submissions: [], days: [], exportMode: 'all',
+  statsPeriod: 'day', statsProductIndex: 0, showMissing: false, submissionsLoaded: false };
 const $ = (id) => document.getElementById(id);
+
+// اختيار لغة انضغط في شاشة الدخول ينتقل لحساب اللي يدخل بعدها.
+let guestLanguageChosen = false;
+function setMessage(el, key, type, vars) {
+  el.dataset.messageKey = key || '';
+  el.dataset.messageVars = vars ? JSON.stringify(vars) : '';
+  el.className = `message${type ? ` ${type}` : ''}`;
+  el.textContent = key ? t(key, vars) : '';
+}
+function setErrorMessage(el, err, fallbackKey) {
+  if (err?.messageKey) setMessage(el, err.messageKey, 'error', err.messageVars);
+  else setMessage(el, fallbackKey, 'error');
+}
+function refreshMessages() {
+  document.querySelectorAll('[data-message-key]').forEach(el => {
+    if (!el.dataset.messageKey) return;
+    const vars = el.dataset.messageVars ? JSON.parse(el.dataset.messageVars) : undefined;
+    el.textContent = t(el.dataset.messageKey, vars);
+  });
+}
+function updateUserLine() {
+  if (!session) return;
+  $('userLine').textContent = t(currentScope().all ? 'userAll' : 'userOwn',
+    { username: session.username });
+}
+function applyLanguage(lang, rerender = true) {
+  setCurrentLanguage(lang);
+  document.documentElement.lang = currentLanguage;
+  document.documentElement.dir = currentLanguage === 'ar' ? 'rtl' : 'ltr';
+  document.title = t('pageTitle');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+    el.setAttribute('aria-label', t(el.dataset.i18nAria));
+  });
+  document.querySelectorAll('[data-lang]').forEach(btn => {
+    const active = btn.dataset.lang === currentLanguage;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  refreshMessages();
+  if (!rerender) return;
+  updateUserLine();
+  renderBrands();
+  renderProducts();
+  renderShortageStats();
+  if (state.submissionsLoaded) renderSubmissions();
+  updateExport();
+}
+document.querySelectorAll('[data-lang]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const lang = btn.dataset.lang;
+    if (session) saveLanguage(lang, session.username);
+    else { saveLanguage(lang); guestLanguageChosen = true; }
+    applyLanguage(lang);
+  });
+});
+// لغة البداية: لغة الحساب المحفوظة إن فيه جلسة، وإلا اختيار الجهاز، وإلا عربي.
+loadSession();
+applyLanguage(
+  (session && storedLanguage(session.username)) || storedLanguage() || 'ar', false);
 
 $('refreshBtn').addEventListener('click', () => {
   location.href = `${location.pathname}?v=${Date.now()}`;
 });
 
-function showLogin(message) {
+function showLogin(messageKey) {
   $('loginView').hidden = false;
   $('appView').hidden = true;
   $('logoutBtn').hidden = true;
   $('userLine').hidden = true;
-  if (message) {
-    $('loginMessage').textContent = message;
-    $('loginMessage').className = 'message error';
-  }
+  if (messageKey) setMessage($('loginMessage'), messageKey, 'error');
 }
 function showApp() {
   $('loginView').hidden = true;
   $('appView').hidden = false;
   $('logoutBtn').hidden = false;
   $('userLine').hidden = false;
-  const scope = currentScope();
-  $('userLine').textContent = scope.all
-    ? `الدخول باسم: ${session.username} · تشوف تقارير الكل`
-    : `الدخول باسم: ${session.username} · تشوف تقاريرك فقط`;
+  updateUserLine();
   const employee = EMPLOYEES.find(e => e.toLowerCase() === session.username.toLowerCase());
   if (employee) $('merchandizer').value = employee;
   // الموظف يسجّل باسمه فقط فالاختيار مقفل عليه؛ صالح يختار أي اسم.
@@ -326,24 +544,34 @@ function showApp() {
   renderProducts();
   loadSubmissions(false);
 }
-$('logoutBtn').addEventListener('click', () => { saveSession(null); showLogin(); });
+$('logoutBtn').addEventListener('click', () => {
+  saveLanguage(currentLanguage); // شاشة الدخول تبقى بنفس اللغة بعد الخروج
+  saveSession(null);
+  guestLanguageChosen = false;
+  setMessage($('loginMessage'), '');
+  showLogin();
+});
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = $('loginMessage');
-  msg.className = 'message'; msg.textContent = '';
+  setMessage(msg, '');
   if (!configReady) {
-    msg.textContent = 'لسا ما انحط مفتاح Supabase في ملف config.js';
-    msg.classList.add('error');
+    setMessage(msg, 'configMissing', 'error');
     return;
   }
   $('loginBtn').disabled = true;
   try {
     await login($('loginUser').value, $('loginPass').value);
     $('loginPass').value = '';
+    if (guestLanguageChosen) {
+      saveLanguage(currentLanguage, session.username);
+      guestLanguageChosen = false;
+    } else {
+      applyLanguage(storedLanguage(session.username) || currentLanguage, false);
+    }
     showApp();
   } catch {
-    msg.textContent = 'اسم المستخدم أو كلمة السر غير صحيحة';
-    msg.classList.add('error');
+    setMessage(msg, 'invalidLogin', 'error');
   } finally { $('loginBtn').disabled = false; }
 });
 
@@ -358,9 +586,9 @@ $('tabForm').addEventListener('click', () => showView(false));
 $('tabList').addEventListener('click', () => showView(true));
 
 function renderBrands() {
-  const brands = ['الكل', ...new Set(state.products.map(p => p.brand))];
+  const brands = [ALL_BRANDS, ...new Set(state.products.map(p => p.brand))];
   $('brandFilters').innerHTML = brands.map(b =>
-    `<button type="button" class="chip ${b === state.brand ? 'active' : ''}" data-brand="${b}">${b}</button>`).join('');
+    `<button type="button" class="chip ${b === state.brand ? 'active' : ''}" data-brand="${b}">${b === ALL_BRANDS ? t('allBrands') : b}</button>`).join('');
   $('brandFilters').querySelectorAll('[data-brand]').forEach(btn => {
     btn.addEventListener('click', () => { state.brand = btn.dataset.brand; renderBrands(); renderProducts(); });
   });
@@ -368,21 +596,23 @@ function renderBrands() {
 function renderProducts() {
   const q = state.query.trim().toLowerCase();
   $('products').innerHTML = state.products.map((p, i) => {
-    const visible = (state.brand === 'الكل' || p.brand === state.brand) &&
+    const visible = (state.brand === ALL_BRANDS || p.brand === state.brand) &&
       (!q || p.name.toLowerCase().includes(q));
     if (!visible) return '';
-    return `<article class="product" id="card-${i}">
+    const missing = state.showMissing && !state.answers[i];
+    return `<article class="product ${missing ? 'missing' : ''}" id="card-${i}" data-missing-label="${t('notChosen')}">
       <img src="${p.image}" alt="${p.name}" loading="lazy">
       <h3>${p.name}</h3>
       <div class="yn">
-        <button type="button" class="y ${state.answers[i] === 'Y' ? 'active' : ''}" data-i="${i}" data-v="Y">Y متوفر</button>
-        <button type="button" class="n ${state.answers[i] === 'N' ? 'active' : ''}" data-i="${i}" data-v="N">N ناقص</button>
+        <button type="button" class="y ${state.answers[i] === 'Y' ? 'active' : ''}" data-i="${i}" data-v="Y">${t('available')}</button>
+        <button type="button" class="n ${state.answers[i] === 'N' ? 'active' : ''}" data-i="${i}" data-v="N">${t('shortage')}</button>
       </div>
     </article>`;
   }).join('');
   $('products').querySelectorAll('[data-i]').forEach(btn => {
     btn.addEventListener('click', () => {
       state.answers[Number(btn.dataset.i)] = btn.dataset.v;
+      if (state.answers.every(Boolean)) state.showMissing = false;
       renderProducts();
     });
   });
@@ -391,31 +621,27 @@ function renderProducts() {
 function updateProgress() {
   const done = state.answers.filter(Boolean).length;
   const shortages = state.answers.filter(a => a === 'N').length;
-  $('progress').textContent = `تم اختيار ${done} من ${state.answers.length} · النواقص N: ${shortages}`;
+  $('progress').textContent = t('progress',
+    { done, total: state.answers.length, shortages });
 }
 $('search').addEventListener('input', (e) => { state.query = e.target.value; renderProducts(); });
 
 $('reportForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = $('formMessage');
-  msg.className = 'message'; msg.textContent = '';
+  setMessage(msg, '');
   if (!$('merchandizer').value || !$('chain').value.trim() || !$('phNo').value.trim()) {
-    msg.textContent = 'اختر الاسم واكتب السلسلة ورقم الصيدلية أولًا.';
-    msg.classList.add('error');
+    setMessage(msg, 'fillFields', 'error');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   const missing = state.answers.findIndex(a => !a);
   if (missing !== -1) {
-    state.brand = 'الكل'; state.query = ''; $('search').value = '';
+    state.brand = ALL_BRANDS; state.query = ''; $('search').value = '';
+    state.showMissing = true;
     renderBrands(); renderProducts();
-    document.querySelectorAll('.product').forEach((el) => {
-      const i = Number(el.id.replace('card-', ''));
-      el.classList.toggle('missing', !state.answers[i]);
-    });
     document.getElementById(`card-${missing}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    msg.textContent = 'فيه منتجات لسه ما اخترت لها Y أو N، معلّمة بالأحمر.';
-    msg.classList.add('error');
+    setMessage(msg, 'chooseAllProducts', 'error');
     return;
   }
   $('submitBtn').disabled = true;
@@ -424,16 +650,15 @@ $('reportForm').addEventListener('submit', async (e) => {
       merchandizer: $('merchandizer').value, city: $('city').value,
       chain: $('chain').value, phNo: $('phNo').value, answers: state.answers
     });
-    msg.textContent = 'انحفظ التقرير ✓ تقدر تسجل صيدلية ثانية أو تروح للتسجيلات وتنزّل الإكسل.';
-    msg.classList.add('ok');
+    setMessage(msg, 'saved', 'ok');
     state.answers = Array(state.products.length).fill(null);
+    state.showMissing = false;
     $('chain').value = ''; $('phNo').value = '';
     renderProducts();
     loadSubmissions(false);
   } catch (err) {
-    msg.textContent = err.message || 'ما انحفظ التقرير، حاول مرة ثانية';
-    msg.classList.add('error');
-    if (!session) showLogin('انتهت الجلسة، سجل دخول مرة ثانية');
+    setErrorMessage(msg, err, 'saveFailed');
+    if (!session) showLogin('sessionExpired');
   } finally { $('submitBtn').disabled = false; }
 });
 
@@ -449,16 +674,17 @@ function statsPeriodRange(period = state.statsPeriod) {
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     const start = shiftDay(today, -((dow + 6) % 7));
     const end = shiftDay(start, 6);
-    return { start, end, label: `الأسبوع من الاثنين ${dateLabelFromDay(start)} إلى الأحد ${dateLabelFromDay(end)} بتوقيت الرياض` };
+    return { start, end, label: t('periodWeek', { start: dateLabelFromDay(start), end: dateLabelFromDay(end) }) };
   }
   if (period === 'month') {
     const start = `${y}-${String(m).padStart(2, '0')}-01`;
     const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-    const monthName = new Intl.DateTimeFormat('ar-SA-u-ca-gregory', { month: 'long' })
+    const monthName = new Intl.DateTimeFormat(
+      currentLanguage === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-US', { month: 'long' })
       .format(new Date(Date.UTC(y, m - 1, 1)));
-    return { start, end, label: `شهر ${monthName} ${y} الميلادي · ${dateLabelFromDay(start)} إلى ${dateLabelFromDay(end)} بتوقيت الرياض` };
+    return { start, end, label: t('periodMonth', { month: monthName, year: y, start: dateLabelFromDay(start), end: dateLabelFromDay(end) }) };
   }
-  return { start: today, end: today, label: `اليوم ${dateLabelFromDay(today)} بتوقيت الرياض` };
+  return { start: today, end: today, label: t('periodDay', { date: dateLabelFromDay(today) }) };
 }
 function formatPercent(value) {
   return `${Number(value.toFixed(1)).toLocaleString('en-US')}%`;
@@ -468,46 +694,45 @@ function escapeHtml(value) {
 }
 function renderChainStat(submissions) {
   const stat = topChainShortage(submissions);
-  if (!stat.total) return `<div class="stat-label">أعلى عميل / سلسلة نسبة نواقص</div>
-      <div class="stat-empty">لا توجد تسجيلات في هذه الفترة</div>
-      <div class="stat-meta">0 تسجيل</div>`;
-  if (!stat.percent) return `<div class="stat-label">أعلى عميل / سلسلة نسبة نواقص</div>
-      <div class="stat-empty stat-empty-ok">لا توجد نواقص في هذه الفترة</div>
-      <div class="stat-score"><strong>0%</strong><span>من ${stat.total} تسجيل</span></div>`;
+  const label = t('chainStatLabel');
+  if (!stat.total) return `<div class="stat-label">${label}</div>
+      <div class="stat-empty">${t('noSubmissionsPeriod')}</div>
+      <div class="stat-meta">${t('submissionsCount', { count: 0 })}</div>`;
+  if (!stat.percent) return `<div class="stat-label">${label}</div>
+      <div class="stat-empty stat-empty-ok">${t('noShortagesPeriod')}</div>
+      <div class="stat-score"><strong>0%</strong><span>${t('ofSubmissions', { count: stat.total })}</span></div>`;
   const tie = stat.chains.length > 1
-    ? `<span class="stat-tie">تعادل بين ${stat.chains.length} عملاء</span>` : '';
+    ? `<span class="stat-tie">${t('tieCustomers', { count: stat.chains.length })}</span>` : '';
   const details = stat.chains.map(c =>
-    `<div class="stat-chain"><span dir="auto">${escapeHtml(c.chain)}</span><small>${c.shortages} ناقص من ${c.answers} إجابة · ${c.submissions} تسجيل</small></div>`).join('');
-  return `<div class="stat-label">أعلى عميل / سلسلة نسبة نواقص ${tie}</div>
+    `<div class="stat-chain"><span dir="auto">${escapeHtml(c.chain)}</span><small>${t('chainDetail', c)}</small></div>`).join('');
+  return `<div class="stat-label">${label} ${tie}</div>
     <div class="stat-chains">${details}</div>
-    <div class="stat-score"><strong>${formatPercent(stat.percent)}</strong><span>نسبة N من كل إجابات تسجيلات العميل</span></div>`;
+    <div class="stat-score"><strong>${formatPercent(stat.percent)}</strong><span>${t('chainPercentNote')}</span></div>`;
 }
 function renderProductStat(submissions) {
   const stat = topProductShortage(submissions);
-  const label = currentScope().all
-    ? 'أعلى منتج / صنف ناقص في إجمالي كل الأسواق'
-    : 'أعلى منتج / صنف ناقص في تقاريرك';
+  const label = t(currentScope().all ? 'productStatLabelAll' : 'productStatLabelOwn');
   if (!stat.total) return `<div class="stat-label">${label}</div>
-      <div class="stat-empty">لا توجد تسجيلات في هذه الفترة</div>
-      <div class="stat-meta">0 تسجيل</div>`;
+      <div class="stat-empty">${t('noSubmissionsPeriod')}</div>
+      <div class="stat-meta">${t('submissionsCount', { count: 0 })}</div>`;
   if (!stat.count) return `<div class="stat-label">${label}</div>
-      <div class="stat-empty stat-empty-ok">لا توجد نواقص في هذه الفترة</div>
-      <div class="stat-score"><strong>0%</strong><span>N في 0 من ${stat.total} تسجيل</span></div>`;
+      <div class="stat-empty stat-empty-ok">${t('noShortagesPeriod')}</div>
+      <div class="stat-score"><strong>0%</strong><span>${t('productPercentNote', { count: 0, total: stat.total })}</span></div>`;
   const tie = stat.products.length > 1
-    ? `<span class="stat-tie">تعادل بين ${stat.products.length} أصناف</span>` : '';
+    ? `<span class="stat-tie">${t('tieProducts', { count: stat.products.length })}</span>` : '';
   return `<div class="stat-label">${label} ${tie}</div>
     <div class="stat-products" dir="ltr">${stat.products.map(p => `<span>${escapeHtml(p.name)}</span>`).join('')}</div>
-    <div class="stat-score"><strong>${formatPercent(stat.percent)}</strong><span>N في ${stat.count} من ${stat.total} تسجيل</span></div>`;
+    <div class="stat-score"><strong>${formatPercent(stat.percent)}</strong><span>${t('productPercentNote', { count: stat.count, total: stat.total })}</span></div>`;
 }
 function renderSelectedProductStat(submissions) {
   const product = state.products[state.statsProductIndex];
   const total = submissions.length;
-  if (!total) return `<div class="stat-empty">لا توجد تسجيلات في هذه الفترة</div>
-      <div class="stat-meta" dir="ltr">${escapeHtml(product.name)} · 0 تسجيل</div>`;
+  if (!total) return `<div class="stat-empty">${t('noSubmissionsPeriod')}</div>
+      <div class="stat-meta"><span dir="ltr">${escapeHtml(product.name)}</span> · ${t('submissionsCount', { count: 0 })}</div>`;
   const count = submissions.reduce((sum, s) =>
     sum + (s.answers?.[state.statsProductIndex] === 'N' ? 1 : 0), 0);
   return `<div class="stat-products" dir="ltr"><span>${escapeHtml(product.name)}</span></div>
-    <div class="stat-score"><strong>${formatPercent((count / total) * 100)}</strong><span>N في ${count} من ${total} تسجيل</span></div>`;
+    <div class="stat-score"><strong>${formatPercent((count / total) * 100)}</strong><span>${t('productPercentNote', { count, total })}</span></div>`;
 }
 function renderShortageStats() {
   document.querySelectorAll('[data-period]').forEach(btn =>
@@ -536,6 +761,7 @@ $('statsProductSelect').addEventListener('change', (e) => {
 async function loadSubmissions(render = true) {
   try {
     state.submissions = await listSubmissions();
+    state.submissionsLoaded = true;
     const byDay = new Map();
     for (const s of state.submissions) {
       if (!byDay.has(s.day)) byDay.set(s.day, { day: s.day, dateLabel: s.dateLabel, count: 0 });
@@ -547,31 +773,31 @@ async function loadSubmissions(render = true) {
     if (render) renderSubmissions();
     updateExport();
   } catch {
-    if (!session) showLogin('انتهت الجلسة، سجل دخول مرة ثانية');
+    if (!session) showLogin('sessionExpired');
   }
 }
 function renderSubmissions() {
   $('listTotal').textContent = `(${state.submissions.length})`;
   if (!state.submissions.length) {
-    $('submissionsList').innerHTML = '<p class="muted">لا توجد تسجيلات بعد.</p>';
+    $('submissionsList').innerHTML = `<p class="muted">${t('noSubmissionsYet')}</p>`;
     return;
   }
   $('submissionsList').innerHTML = state.submissions.map(s => {
     const shortages = s.answers.map((a, i) => a === 'N' ? state.products[i]?.name : null).filter(Boolean);
     return `<div class="submission">
       <div class="meta">${escapeHtml(s.dateLabel)} · ${escapeHtml(s.merchandizer)} · ${escapeHtml(s.city)} · ${escapeHtml(s.chain)} · Ph ${escapeHtml(s.phNo)}
-        · نواقص: ${shortages.length}</div>
+        · ${t('shortagesCount', { count: shortages.length })}</div>
       ${shortages.length ? `<div class="shortages">${shortages.map(escapeHtml).join(' · ')}</div>` : ''}
-      <button type="button" class="delete-btn" data-delete="${s.id}">حذف هذا التسجيل</button>
+      <button type="button" class="delete-btn" data-delete="${s.id}">${t('deleteSubmission')}</button>
     </div>`;
   }).join('');
   $('submissionsList').querySelectorAll('[data-delete]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const target = state.submissions.find(s => String(s.id) === String(btn.dataset.delete));
-      if (!target || !visibleSubmissions([target]).length) { alert('هذا التسجيل مو من تقاريرك'); return; }
-      if (!confirm('تحذف هذا التسجيل؟')) return;
+      if (!target || !visibleSubmissions([target]).length) { alert(t('notYourSubmission')); return; }
+      if (!confirm(t('confirmDelete'))) return;
       try { await deleteSubmission(btn.dataset.delete); loadSubmissions(); }
-      catch (err) { alert(err.message || 'ما انحذف التسجيل'); }
+      catch (err) { alert(err?.messageKey ? t(err.messageKey, err.messageVars) : t('deleteFailed')); }
     });
   });
 }
@@ -597,12 +823,11 @@ function exportSelection() {
 }
 function updateExport() {
   const { day, submissions } = exportSelection();
-  $('downloadBtn').textContent = day === 'all'
-    ? `تنزيل إكسل كل التقارير (${submissions.length})`
-    : `تنزيل إكسل هذا اليوم (${submissions.length})`;
+  $('downloadBtn').textContent = t(day === 'all' ? 'downloadAll' : 'downloadDay',
+    { count: submissions.length });
   $('exportInfo').textContent = submissions.length
-    ? `بينزل في الملف ${submissions.length} تسجيل.`
-    : 'لا توجد تسجيلات في هذا الاختيار، الملف بينزل بالعناوين فقط.';
+    ? t('exportInfo', { count: submissions.length })
+    : t('exportEmpty');
   $('dayChips').innerHTML = state.days.map(d =>
     `<button type="button" class="chip ${d.day === day ? 'active' : ''}" data-day="${d.day}">${d.dateLabel} (${d.count})</button>`).join('');
   $('dayChips').querySelectorAll('[data-day]').forEach(btn => {
@@ -619,7 +844,7 @@ function loadExcelJs() {
       const script = document.createElement('script');
       script.src = 'vendor/exceljs.min.js';
       script.onload = () => resolve(window.ExcelJS);
-      script.onerror = () => reject(new Error('ما نزلت مكتبة الإكسل، تأكد من النت وحاول ثانية'));
+      script.onerror = () => reject(localizedError('excelLibFailed'));
       document.head.appendChild(script);
     });
   }
@@ -629,7 +854,7 @@ $('downloadBtn').addEventListener('click', async () => {
   const btn = $('downloadBtn');
   const original = btn.textContent;
   btn.disabled = true;
-  btn.textContent = 'جاري تجهيز الملف…';
+  btn.textContent = t('preparingFile');
   try {
     await loadSubmissions(false); // أحدث البيانات قبل التنزيل
     const { day, submissions } = exportSelection();
@@ -647,7 +872,7 @@ $('downloadBtn').addEventListener('click', async () => {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch (err) {
-    alert(err.message || 'ما نزل الملف، حاول مرة ثانية');
+    alert(err?.messageKey ? t(err.messageKey, err.messageVars) : t('downloadFailed'));
   } finally {
     btn.disabled = false;
     updateExport();
@@ -657,7 +882,7 @@ $('downloadBtn').addEventListener('click', async () => {
 
 // البداية: جلسة محفوظة تدخل مباشرة، وغير كذا تظهر شاشة الدخول.
 (async () => {
-  if (!configReady) { showLogin('لسا ما انحط مفتاح Supabase في ملف config.js'); return; }
+  if (!configReady) { showLogin('configMissing'); return; }
   const current = await ensureSession();
   if (current) showApp(); else showLogin();
 })();
